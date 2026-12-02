@@ -138,3 +138,63 @@ proc export data=interval_medians outfile="&probe_dir/interval_medians.csv"
 %mend capture;
 %capture(order=normal, reverse=0);
 %capture(order=reversed, reverse=1);
+
+/* Equidistant assignment probe.
+   Fixed seeds and MAXITER=0 isolate nearest-seed assignment.
+   Reverse seed order to investigate tie-breaking behavior.
+   Results remain unresolved until executed on licensed SAS. */
+
+data tie_points;
+    input id score;
+    datalines;
+1 2.5
+2 -2.5
+;
+run;
+
+data tie_seeds;
+    input score;
+    datalines;
+-10
+-5
+0
+5
+10
+;
+run;
+
+proc sort data=tie_seeds out=tie_seeds_reversed;
+    by descending score;
+run;
+
+proc fastclus data=tie_points seed=tie_seeds
+    maxc=5 maxiter=0 replace=none
+    out=tie_normal outseed=tie_centers_normal;
+    var score;
+run;
+
+proc fastclus data=tie_points seed=tie_seeds_reversed
+    maxc=5 maxiter=0 replace=none
+    out=tie_reversed outseed=tie_centers_reversed;
+    var score;
+run;
+
+proc export data=tie_normal
+    outfile="&probe_dir/tie_normal.csv"
+    dbms=csv replace;
+run;
+
+proc export data=tie_reversed
+    outfile="&probe_dir/tie_reversed.csv"
+    dbms=csv replace;
+run;
+
+proc export data=tie_centers_normal
+    outfile="&probe_dir/tie_centers_normal.csv"
+    dbms=csv replace;
+run;
+
+proc export data=tie_centers_reversed
+    outfile="&probe_dir/tie_centers_reversed.csv"
+    dbms=csv replace;
+run;
