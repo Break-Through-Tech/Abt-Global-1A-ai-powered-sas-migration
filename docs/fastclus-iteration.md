@@ -28,6 +28,14 @@ means the docs don't say, so the helper raises `UnresolvedSASBehavior`.
 | Hitting MAXITER before the seeds settle | Unresolved |
 | A hospital exactly halfway between two seeds | Unresolved |
 
+The [FASTCLUS Background documentation](https://support.sas.com/documentation/cdl/en/statug/63962/HTML/default/statug_fastclus_sect002.htm)
+describes nearest-seed assignment but does not specify how observations
+equidistant from multiple seeds are assigned.
+
+The default Python behavior raises `UnresolvedSASBehavior` rather than
+assuming a tie-breaking rule. Any optional `on_tie` resolver represents
+an explicit assumption, not confirmed SAS behavior.
+
 On the real July 2025 data, `program2_two_pass` (STRICT-excluded points leave the center
 updates, signed labels, `abs()` star join) was run by the Program 2 reference through the
 full pipeline: all three peer groups converged without ties, empty clusters or MAXITER, and
@@ -48,7 +56,7 @@ would only matter if two quintile medians were the same, which currently raises.
 | `run_fastclus(scores, seed_rows, maxc=..., maxiter=..., converge=..., strict=...)` | Runs one FASTCLUS pass |
 | `program2_two_pass(scores)` | Runs both Program 2 passes and returns stars |
 
-`on_tie` is where the equidistant rule will plug in once it's resolved.
+`on_tie` allows an explicit, optional tie-breaking assumption. Without a resolver, equidistant assignments remain unresolved.
 
 ## Open questions to test on licensed SAS
 
@@ -57,6 +65,8 @@ would only matter if two quintile medians were the same, which currently raises.
 3. What happens to a cluster that loses all its hospitals?
 4. If MAXITER is hit first, which centers does the macro reuse?
 5. Do STRICT-excluded hospitals affect the averages?
+6. How does SAS assign an observation equidistant from two seeds,
+   and does reversing the seed order affect the assignment?
 
 ## Sources
 
