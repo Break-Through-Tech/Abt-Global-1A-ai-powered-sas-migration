@@ -269,7 +269,12 @@ earliest divergence (status `PARTIAL`, never a pass).
 
 ## 5. Adding a different SAS program or pipeline
 
-The generic pieces below exist and are importable. The wiring from them to a CMS-style
+**To check one program's outputs, no code is needed.** `sasguard compare` takes any SAS
+output table and its translated counterpart, with a key column or none, and reports the first
+difference. See [Comparing any SAS output](compare.md). Run it once per output table.
+
+The rest of this section is for wiring a new multi-stage pipeline with handoff checks and
+evidence reports, as was done for CMS. The generic pieces below exist and are importable. The wiring from them to a CMS-style
 pipeline is CMS-specific today, so a different pipeline needs new glue code, not only new
 configuration.
 
