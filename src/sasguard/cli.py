@@ -35,6 +35,7 @@ from sasguard.prototypes.program01 import run_program01_chain
 from sasguard.prototypes.program2_model import run_program2_model
 from sasguard.release import DEFAULT_CONFIG_PATH, Release
 from sasguard.reporting import write_run_report
+from sasguard.verification.fault_injection import FAULTS, run_fault_scorecard
 from sasguard.verification.integrity import load_and_verify_integrity
 from sasguard.verification.pipeline import (
     PipelineValidation,
@@ -672,6 +673,68 @@ def model_program2_command(
         )
     typer.echo("Scope: July 2025 Program 2. Program 1 uses a human/SAS reference.")
     if result.status != "passed":
+        raise typer.Exit(code=1)
+
+
+@app.command("fault-scorecard")
+def fault_scorecard_command(
+    baseline: Annotated[
+        Path,
+        typer.Option(help="A passing full-pipeline run directory under reports/runs."),
+    ],
+    fault: Annotated[
+        list[str] | None,
+        typer.Option(help="Run only this fault or control (repeatable). Default: all."),
+    ] = None,
+    output_directory: Annotated[
+        Path | None, typer.Option(help="New directory under reports/runs for the scorecard.")
+    ] = None,
+    config: Annotated[
+        Path,
+        typer.Option(
+            help="Project configuration, relative to the repository root by default. Its "
+            "release section sets the release tag and integrity manifest."
+        ),
+    ] = Path(DEFAULT_CONFIG_PATH),
+    project_root: Annotated[Path, typer.Option(help="Repository root.")] = Path("."),
+) -> None:
+    """Plant realistic translation bugs in copies of verified outputs and check each is caught.
+
+    Controls change no values and must pass. Exits 0 only when every planted fault is caught
+    and every control passes.
+    """
+    root = project_root.resolve()
+    release = _load_release(root, config)
+    runs = (root / "reports" / "runs").resolve()
+    output = (output_directory or runs / f"fault-scorecard-{uuid4()}").resolve()
+    if output == runs or not output.is_relative_to(runs) or output.exists():
+        typer.echo("Output must be a new subdirectory of reports/runs.", err=True)
+        raise typer.Exit(code=2)
+    selected = FAULTS
+    if fault:
+        known = {item.identifier: item for item in FAULTS}
+        unknown = [name for name in fault if name not in known]
+        if unknown:
+            typer.echo(f"Unknown fault: {', '.join(unknown)}", err=True)
+            raise typer.Exit(code=2)
+        selected = tuple(known[name] for name in fault)
+    base = baseline if baseline.is_absolute() else root / baseline
+    try:
+        scorecard = run_fault_scorecard(root, base, output, release, selected)
+    except (OSError, ValueError) as error:
+        typer.echo(f"Fault scorecard could not complete: {error}", err=True)
+        raise typer.Exit(code=2) from error
+    for result in scorecard.results:
+        outcome = "caught" if result.caught else "passed"
+        flag = "" if result.as_expected else "  <-- UNEXPECTED"
+        typer.echo(f"{result.identifier}: {outcome}{flag}")
+    typer.echo("")
+    typer.echo(
+        f"Planted faults caught: {scorecard.faults_caught} of {scorecard.faults_planted}. "
+        f"Controls passed: {scorecard.controls_passed} of {scorecard.controls}."
+    )
+    typer.echo(f"Scorecard: {output / 'fault-scorecard.md'}")
+    if not scorecard.all_as_expected:
         raise typer.Exit(code=1)
 
 
