@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 from pathlib import Path
 from typing import Literal, cast
@@ -15,14 +14,17 @@ from pydantic import BaseModel, Field, JsonValue
 from sasguard.config import load_project_configuration
 from sasguard.data import load_artifact
 from sasguard.execution.program0 import _csv_columns
+from sasguard.execution.result import ExecutionResult
 from sasguard.execution.runner import DockerExecutionRunner, RunnerLimits
+from sasguard.prototypes.model_attempts import (
+    check_staged_evidence,
+    run_bounded_attempts,
+    sas_source_payload,
+)
 from sasguard.prototypes.program0_model import (
     ModelAttempt,
     ModelSettings,
-    _candidate_code,
     _json_bytes,
-    _request,
-    _Response,
     _save,
     _submit_request,
 )
@@ -104,13 +106,7 @@ def _verified_chain_sources(root: Path, directory: Path) -> dict[str, Path]:
 
 def program2_messages(root: Path, inputs: Path) -> list[dict[str, str]]:
     """Read SAS source and input headers only; no target outputs or input rows."""
-    paths = load_project_configuration(
-        root / "configs/cms_2025jul.yaml", project_root=root
-    ).resolve_paths(root)
-    sources = [
-        {"filename": path.name, "content": path.read_text(encoding="utf-8")}
-        for path in (*paths.programs, *paths.macros)
-    ]
+    sources = sas_source_payload(root)
     contract = {
         "scope": "Translate Program 2 only. Programs 0 and 1 provide macro-definition context.",
         "input_csvs": {
@@ -150,17 +146,14 @@ def program2_messages(root: Path, inputs: Path) -> list[dict[str, str]]:
 
 
 def _unchanged(root: Path, run: Path, record: Program2Workflow) -> None:
-    if hash_files(root, record.project_hashes) != record.project_hashes:
-        raise ValueError("Program 2 project snapshot changed")
-    if any(
-        sha256_file(safe_file(run / "input", name), normalize_text=False) != digest
-        for name, digest in record.input_hashes.items()
-    ):
-        raise ValueError("Program 2 staged input changed")
-    if sha256_file(run / "messages.json", normalize_text=False) != record.messages_sha256_bytes:
-        raise ValueError("Program 2 prompt changed")
-    if not load_and_verify_integrity(root, root / "configs/protected-artifacts.json").passed:
-        raise ValueError("protected artifacts changed")
+    check_staged_evidence(
+        root,
+        run,
+        stage="Program 2",
+        project_hashes=record.project_hashes,
+        input_hashes=record.input_hashes,
+        messages_sha256_bytes=record.messages_sha256_bytes,
+    )
 
 
 def _summary(record: Program2Workflow) -> str:
@@ -243,6 +236,7 @@ def run_program2_model(
         "configs/cms_2025jul.yaml",
         protected.relative_to(root).as_posix(),
         "src/sasguard/prototypes/program2_model.py",
+        "src/sasguard/prototypes/model_attempts.py",
         "src/sasguard/verification/program2.py",
         "src/sasguard/prototypes/program0_model.py",
         "src/sasguard/prototypes/program01.py",
@@ -275,163 +269,47 @@ def run_program2_model(
         program1_code_origin="human_reference" if upstream_chain else "supplied_sas",
     )
     _save(run / "program2-workflow.json", record)
-    for index in range(settings.repair_attempts + 1):
-        directory = run / f"attempt-{index}"
-        source, output = directory / "source", directory / "output"
-        source.mkdir(parents=True)
-        output.mkdir()
-        attempt = ModelAttempt(
-            index=index,
-            condition="direct" if not index else "repair_with_automatic_aggregate_diagnostics",
-        )
-        if index:
-            attempt.parent_attempt_sha256 = sha256_file(
-                run / f"attempt-{index - 1}/attempt.json", normalize_text=False
-            )
-        record.attempts.append(attempt)
-        _save(directory / "attempt.json", attempt)
-        _save(run / "program2-workflow.json", record)
-        stage = "generation"
+
+    def validate(output: Path, execution: ExecutionResult) -> tuple[str, JsonValue, str]:
+        validation = validate_program2(root, output)
         try:
-            _unchanged(root, run, record)
-            request = _json_bytes(_request(messages, settings))
-            if key.encode() in request:
-                raise ValueError("credential in payload")
-            (directory / "request.json").write_bytes(request)
-            attempt.hashes_bytes["request.json"] = sha256_file(
-                directory / "request.json", normalize_text=False
-            )
-            status, body = _submit_request(request, key, settings.api_timeout_seconds)
-            attempt.http_status = status
-            if key.encode() in body:
-                raise ValueError("credential in response")
-            (directory / "response.json").write_bytes(body)
-            attempt.hashes_bytes["response.json"] = sha256_file(
-                directory / "response.json", normalize_text=False
-            )
-            if status != 200:
-                raise ValueError("provider error")
-            response = _Response.model_validate_json(body)
-            attempt.response_model, attempt.usage = response.model, response.usage
-            code = _candidate_code(response, settings.model)
-            (source / "main.py").write_bytes(code.encode())
-            attempt.hashes_bytes["source/main.py"] = sha256_file(
-                source / "main.py", normalize_text=False
-            )
-            attempt.generation_status = "completed"
-            _save(directory / "attempt.json", attempt)
-            _unchanged(root, run, record)
-            stage = "execution"
-            try:
-                compile(code, "main.py", "exec")
-            except SyntaxError:
-                feedback: dict[str, JsonValue] = {"execution_status": "syntax_error"}
-                attempt.execution_status = "syntax_error"
-            else:
-                execution = DockerExecutionRunner(
-                    image=image, limits=RunnerLimits(timeout_seconds=120)
-                ).run(
-                    source_directory=source,
-                    input_directory=inputs,
-                    output_directory=output,
-                    forbidden_host_paths=(root / "data", root / "reference_python"),
-                )
-                (directory / "execution.json").write_text(execution.to_json(), encoding="utf-8")
-                attempt.execution_status = execution.status.value
-                attempt.execution_report = (
-                    (directory / "execution.json").relative_to(root).as_posix()
-                )
-                attempt.execution_report_sha256 = sha256_file(
-                    directory / "execution.json", normalize_text=False
-                )
-                _unchanged(root, run, record)
-                feedback = {"execution_status": execution.status.value}
-                if not execution.passed:
-                    classes = re.findall(
-                        r"(?:^|\n)(KeyError|ValueError|TypeError|IndexError|AttributeError|"
-                        r"NameError|ModuleNotFoundError|ImportError|FileNotFoundError|SyntaxError):",
-                        execution.stderr,
-                    )
-                    if classes:
-                        feedback["exception_class"] = classes[-1]
-                if execution.passed:
-                    stage = "validation"
-                    validation = validate_program2(root, output)
-                    try:
-                        copied = check_domain_passthrough(inputs, output)
-                        validation.input_passthrough = copied
-                        validation.feedback["INPUT_PASSTHROUGH"] = {
-                            "passed": copied.passed,
-                            "mismatched_columns": cast(JsonValue, copied.mismatched_columns),
-                            "mismatched_cells": copied.mismatched_cells,
-                            "missingness_mismatches": copied.missingness_mismatches,
-                            "rule": "Copied domain scores must equal the actual input exactly",
-                        }
-                        if not copied.passed:
-                            validation.status = "failed"
-                    except (OSError, ValueError, KeyError):
-                        validation.status = "malformed_outputs"
-                        validation.errors["input_passthrough"] = "not_comparable"
-                    extra = [name for name in execution.output_files if name not in ARTIFACTS]
-                    if extra:
-                        validation.status = "failed"
-                        validation.errors["output_contract"] = "undeclared_output_files"
-                    (directory / "validation.json").write_text(
-                        validation.model_dump_json(indent=2), encoding="utf-8"
-                    )
-                    attempt.hashes_bytes["validation.json"] = sha256_file(
-                        directory / "validation.json", normalize_text=False
-                    )
-                    attempt.validation_status = validation.status
-                    feedback.update(
-                        {
-                            "validation_status": validation.status,
-                            "artifacts": cast(JsonValue, validation.feedback),
-                        }
-                    )
-            if (
-                sha256_file(source / "main.py", normalize_text=False)
-                != attempt.hashes_bytes["source/main.py"]
-            ):
-                raise ValueError("candidate changed")
-            _unchanged(root, run, record)
-            if attempt.validation_status == "passed":
-                record.status = "passed"
-                break
-            record.status = "failed"
-            if (
-                attempt.execution_status in ("runner_error", "policy_violation")
-                or index == settings.repair_attempts
-            ):
-                break
-            diagnostics = _json_bytes(feedback)
-            (directory / "diagnostics.json").write_bytes(diagnostics)
-            attempt.hashes_bytes["diagnostics.json"] = sha256_file(
-                directory / "diagnostics.json", normalize_text=False
-            )
-            messages.extend(
-                [
-                    {"role": "assistant", "content": json.dumps({"code": code})},
-                    {
-                        "role": "user",
-                        "content": (
-                            "Repair the complete Python program using the original SAS and these "
-                            "automatic aggregate diagnostics. Return the same JSON code format. "
-                            "No raw reference rows are provided. Do not change validation rules.\n"
-                            + diagnostics.decode()
-                        ),
-                    },
-                ]
-            )
-        except Exception as error:
-            # Network and parser errors may echo a credential or source values.
-            attempt.error = f"{stage}:{type(error).__name__}"
-            if attempt.generation_status != "completed":
-                attempt.generation_status = "failed"
-            record.status = "error"
-            break
-        finally:
-            _save(directory / "attempt.json", attempt)
-            _save(run / "program2-workflow.json", record)
-            (run / "summary.md").write_text(_summary(record), encoding="utf-8")
+            copied = check_domain_passthrough(inputs, output)
+            validation.input_passthrough = copied
+            validation.feedback["INPUT_PASSTHROUGH"] = {
+                "passed": copied.passed,
+                "mismatched_columns": cast(JsonValue, copied.mismatched_columns),
+                "mismatched_cells": copied.mismatched_cells,
+                "missingness_mismatches": copied.missingness_mismatches,
+                "rule": "Copied domain scores must equal the actual input exactly",
+            }
+            if not copied.passed:
+                validation.status = "failed"
+        except (OSError, ValueError, KeyError):
+            validation.status = "malformed_outputs"
+            validation.errors["input_passthrough"] = "not_comparable"
+        extra = [name for name in execution.output_files if name not in ARTIFACTS]
+        if extra:
+            validation.status = "failed"
+            validation.errors["output_contract"] = "undeclared_output_files"
+        return (
+            validation.status,
+            cast(JsonValue, validation.feedback),
+            validation.model_dump_json(indent=2),
+        )
+
+    run_bounded_attempts(
+        root=root,
+        run=run,
+        record=record,
+        messages=messages,
+        settings=settings,
+        key=key,
+        inputs=inputs,
+        runner=DockerExecutionRunner(image=image, limits=RunnerLimits(timeout_seconds=120)),
+        submit=_submit_request,
+        unchanged=lambda: _unchanged(root, run, record),
+        validate=validate,
+        save_record=lambda: _save(run / "program2-workflow.json", record),
+        summary=lambda: _summary(record),
+    )
     return record, run / "program2-workflow.json"

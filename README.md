@@ -21,7 +21,7 @@ The model never grades itself.
 | Supplied SAS programs, data and outputs | 29/29 protected files unchanged before and after every run |
 | Planted translation bugs ([fault scorecard](docs/fault-scorecard.md)) | **16 of 16 caught**; 3 of 3 no-change controls passed |
 | Independent rerun | Fresh clone of `main` on macOS (Apple Silicon) and Windows: same 10/10, 0 star mismatches |
-| Automated tests | 866 passed, 31 skipped (Docker-gated) |
+| Automated tests | 873 passed, 32 skipped (Docker-gated) |
 
 | Program | Outputs | Code used in the 10/10 run |
 |---|---|---|
@@ -139,7 +139,7 @@ setup, Dev Containers and JupyterLab are in [Development setup](docs/development
 |---|---|
 | Pipeline and results | [Adopting SASGuard at Abt](docs/adopting-sasguard.md), [Full-pipeline validation](docs/full-pipeline-validation.md), [Demo runbook](docs/demo-runbook.md), [Issue close-out](docs/issue-closeout.md) |
 | SAS analysis | [Program 0](docs/program-0-analysis.md), [Program 1](docs/program-1-analysis.md), [Program 2 semantics](docs/program-2-sas-semantics.md), [Artifact inventory](docs/artifact-inventory.md) |
-| Model workflows | [Program 0](docs/program-0-model-workflow.md), [Program 2](docs/program-2-model-workflow.md), [Prompt preview](docs/program-0-prompt-preview.md), [Model budget (draft)](docs/model-budget-decision.md), [Experiments](docs/experiments/) |
+| Model workflows | [Program 0](docs/program-0-model-workflow.md), [Program 1](docs/program-1-model-workflow.md), [Program 2](docs/program-2-model-workflow.md), [Prompt preview](docs/program-0-prompt-preview.md), [Model budget (draft)](docs/model-budget-decision.md), [Experiments](docs/experiments/) |
 | Verification | [Comparison policy](docs/comparison-policy.md), [Artifact comparison](docs/artifact-comparison.md), [Data integrity](docs/data-integrity.md), [Fault scorecard](docs/fault-scorecard.md), [Golden trace](docs/golden-trace.md), [Wrong candidates](docs/program0-wrong-candidates.md) |
 | Reproducibility | [Reproducing a run](docs/reproducibility.md), [Run manifests](docs/run-manifests.md), [Isolated runner](docs/isolated-runner.md), [Reports](docs/scoped-run-reports.md) |
 | Local models | [Smoke test](docs/local-model-smoke.md), [Comparison](docs/local-model-comparison.md), [Helper comparison](docs/local-model-helper-comparison.md), [Numeric reassessment](docs/local-model-numeric-reassessment.md) |

@@ -181,7 +181,7 @@ are derived in one place, `src/sasguard/release.py`.
 | Artifact lineage | `configs/cms-artifact-lineage.json` | Yes, if the dataset graph changes. |
 | Human references | `reference_python/domain_scoring.py`, `reference_python/program2.py`, `src/sasguard/program0.py` | Yes. They implement the July 2025 SAS programs; a changed SAS program needs a changed reference. |
 
-**Still July 2025 only:** the model workflows (`model-program0`, `model-program2`,
+**Still July 2025 only:** the model workflows (`model-program0`, `model-program1`, `model-program2`,
 `run-program0-candidate`, `run-program01-chain`), the mortality prototype, the Program 0 scoped
 reports, and the Program 0 Docker execution path in `src/sasguard/execution/program0.py` still
 read `configs/cms_2025jul.yaml` and the `2025JUL` names. `--config` applies to the full
@@ -282,7 +282,7 @@ configuration.
 | Protected-file integrity | `src/sasguard/verification/integrity.py` | Generic over any `protected_roots`. |
 | SAS semantics helpers | `src/sasguard/semantics/fastclus.py` (percentile definition 5, STRICT identifiers, cluster-to-star order), `fastclus_iteration.py`, `src/sasguard/group_scoring.py` | Behaviors models get wrong; add new ones with tests under `tests/`. FASTCLUS is not generic to other procedures. |
 | Isolated runner contract | `src/sasguard/execution/runner.py`, `worker.py`, `result.py`, `Dockerfile.runner` | Generic: source, input and output mounts, `SASGUARD_INPUT_DIR` and `SASGUARD_OUTPUT_DIR`, status and policy-violation result. |
-| Model workflows | `src/sasguard/prototypes/program0_prompt.py`, `program0_model.py`, `program2_model.py` | CMS-specific prompts and contracts; the request, hashing and repair shape is reusable. |
+| Model workflows | `src/sasguard/prototypes/program0_prompt.py`, `program0_model.py`, `program1_model.py`, `program2_model.py`, `model_attempts.py` | CMS-specific prompts and contracts; the request, hashing and repair shape is reusable. |
 | Evidence and reports | `src/sasguard/reporting/pipeline.py`, `reader.py`, `render.py`, `models.py` | Reports read the evidence record; the CMS fields (hospital counts, star distribution) are July 2025 specific. |
 
 To add a pipeline: write a project YAML and policy JSON files for its artifacts, a validator
@@ -382,7 +382,7 @@ prices and caps marked TBD. No paid use should be approved against it until it i
 
 | Area | Path |
 |---|---|
-| Commands (`demo`, `verify-integrity`, `validate-pipeline`, `report-run`, `run-program0`, `model-program0`, `model-program2`, `preview-program0-prompt`, `check-program0-prompt`, `run-program01-chain`, `mortality-prototype`, local-model commands) | `src/sasguard/cli.py` |
+| Commands (`demo`, `verify-integrity`, `validate-pipeline`, `report-run`, `run-program0`, `model-program0`, `model-program1`, `model-program2`, `preview-program0-prompt`, `check-program0-prompt`, `run-program01-chain`, `mortality-prototype`, local-model commands) | `src/sasguard/cli.py` |
 | Comparison engine and policy schema | `src/sasguard/verification/comparator.py`, `policy.py`, `artifact.py` |
 | Per-stage validators and full-pipeline orchestration | `src/sasguard/verification/program0.py`, `program1.py`, `program2.py`, `pipeline.py` |
 | Protected-file integrity | `src/sasguard/verification/integrity.py`, `configs/protected-artifacts.json` |
@@ -391,7 +391,7 @@ prices and caps marked TBD. No paid use should be approved against it until it i
 | Reference runners | `src/sasguard/prototypes/pipeline_reference.py`, `program01.py` |
 | SAS semantics | `src/sasguard/semantics/` ([Program 2 semantics](program-2-sas-semantics.md), [FASTCLUS iteration](fastclus-iteration.md)) |
 | Isolated runner | `src/sasguard/execution/`, `Dockerfile.runner`, `scripts/run-isolated.ps1`, `scripts/run-isolated.sh` |
-| Model workflows | `src/sasguard/prototypes/program0_prompt.py`, `program0_model.py`, `program2_model.py` |
+| Model workflows | `src/sasguard/prototypes/program0_prompt.py`, `program0_model.py`, `program1_model.py`, `program2_model.py`, `model_attempts.py` |
 | Reports | `src/sasguard/reporting/` |
 | Tests | `tests/verification/`, `tests/integration/`, `tests/regression/` |
 | Experiments and runbooks | `docs/experiments/`, [Demo runbook](demo-runbook.md), [Reproducibility](reproducibility.md) |
