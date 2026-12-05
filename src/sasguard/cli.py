@@ -45,6 +45,14 @@ from sasguard.verification.pipeline import (
     render_summary,
     validate_pipeline,
 )
+from sasguard.verification.table_compare import (
+    DEFAULT_TOLERANCE,
+    build_policy,
+    compare_tables,
+    load_policy,
+    render_table_comparison,
+    summary_lines,
+)
 
 app = typer.Typer(
     name="sasguard",
@@ -780,6 +788,120 @@ def fault_scorecard_command(
     )
     typer.echo(f"Scorecard: {output / 'fault-scorecard.md'}")
     if not scorecard.all_as_expected:
+        raise typer.Exit(code=1)
+
+
+def _column_tolerances(values: list[str] | None) -> dict[str, float]:
+    tolerances: dict[str, float] = {}
+    for item in values or []:
+        name, separator, number = item.partition("=")
+        try:
+            if not separator or not name.strip():
+                raise ValueError
+            tolerances[name.strip()] = float(number)
+        except ValueError as error:
+            raise typer.BadParameter(
+                f"expected COLUMN=NUMBER, got {item!r}", param_hint="--column-tolerance"
+            ) from error
+    return tolerances
+
+
+@app.command("compare")
+def compare_command(
+    expected: Annotated[Path, typer.Argument(help="Trusted output from SAS (.sas7bdat or .csv).")],
+    actual: Annotated[
+        Path,
+        typer.Argument(help="Table to check, such as the Python translation's output."),
+    ],
+    key: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--key",
+            "-k",
+            help="Column that identifies a row; repeat for a composite key. "
+            "Omit to compare rows in order.",
+        ),
+    ] = None,
+    tolerance: Annotated[
+        float, typer.Option(min=0, help="Allowed absolute difference in numeric columns.")
+    ] = DEFAULT_TOLERANCE,
+    relative_tolerance: Annotated[
+        float,
+        typer.Option(min=0, help="Allowed difference relative to the SAS value."),
+    ] = DEFAULT_TOLERANCE,
+    column_tolerance: Annotated[
+        list[str] | None,
+        typer.Option(help="COLUMN=NUMBER: a different absolute tolerance for one column."),
+    ] = None,
+    exact: Annotated[
+        list[str] | None,
+        typer.Option(help="Compare this column exactly, with no tolerance (repeatable)."),
+    ] = None,
+    ignore: Annotated[
+        list[str] | None,
+        typer.Option(help="Leave this column out (repeatable). The report lists it."),
+    ] = None,
+    policy: Annotated[
+        Path | None,
+        typer.Option(help="Saved policy JSON; replaces --key, the tolerances and --exact."),
+    ] = None,
+    save_policy: Annotated[
+        Path | None,
+        typer.Option(help="Write the policy used to this JSON file, to review or reuse."),
+    ] = None,
+    report_directory: Annotated[
+        Path | None,
+        typer.Option(help="New directory for compare.json and compare.md."),
+    ] = None,
+) -> None:
+    """Compare any SAS output with its translated counterpart and show where they differ.
+
+    Exits 0 when the tables match, 1 when they differ, and 2 when they cannot be compared.
+    """
+    shaping = key or column_tolerance or exact
+    tuned = tolerance != DEFAULT_TOLERANCE or relative_tolerance != DEFAULT_TOLERANCE
+    if policy is not None and (shaping or tuned):
+        typer.echo(
+            "--policy replaces --key, the tolerances and --exact; use one or the other.",
+            err=True,
+        )
+        raise typer.Exit(code=2)
+    if report_directory is not None and report_directory.exists():
+        typer.echo(f"Report directory already exists: {report_directory}", err=True)
+        raise typer.Exit(code=2)
+    try:
+        chosen = (
+            load_policy(policy)
+            if policy is not None
+            else build_policy(
+                key or (),
+                absolute=tolerance,
+                relative=relative_tolerance,
+                column_tolerances=_column_tolerances(column_tolerance),
+                exact_columns=exact or (),
+            )
+        )
+        result = compare_tables(expected, actual, chosen, ignore=ignore or ())
+    except typer.BadParameter:
+        raise
+    except (OSError, ValueError) as error:
+        typer.echo(f"Cannot compare: {str(error).strip(chr(39))}", err=True)
+        raise typer.Exit(code=2) from error
+    for line in summary_lines(result):
+        typer.echo(line)
+    if save_policy is not None:
+        save_policy.write_bytes(chosen.to_json().encode("utf-8"))
+        typer.echo(f"Policy: {save_policy}")
+    if report_directory is not None:
+        report_directory.mkdir(parents=True)
+        (report_directory / "compare.json").write_bytes(
+            (result.model_dump_json(indent=2) + "\n").encode("utf-8")
+        )
+        (report_directory / "compare.md").write_bytes(
+            render_table_comparison(result).encode("utf-8")
+        )
+        typer.echo(f"Report: {report_directory / 'compare.md'}")
+    if not result.passed:
         raise typer.Exit(code=1)
 
 
