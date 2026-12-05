@@ -32,6 +32,7 @@ from sasguard.prototypes.program0_prompt import (
     preview_program0_prompt,
 )
 from sasguard.prototypes.program01 import run_program01_chain
+from sasguard.prototypes.program1_model import run_program1_model
 from sasguard.prototypes.program2_model import run_program2_model
 from sasguard.release import DEFAULT_CONFIG_PATH, Release
 from sasguard.reporting import write_run_report
@@ -634,6 +635,50 @@ def demo_command(
         "supplied SAS artifacts, not Abt/CMS approval."
     )
     if result.status != "PASS":
+        raise typer.Exit(code=1)
+
+
+@app.command("model-program1")
+def model_program1_command(
+    image: Annotated[str, typer.Option(help="Exact isolated Docker image ID or existing tag.")],
+    upstream_program0: Annotated[
+        Path | None,
+        typer.Option(help="Verified Program 0 candidate or model-workflow run directory."),
+    ] = None,
+    reference_inputs: Annotated[
+        bool,
+        typer.Option("--reference-inputs", help="Explicitly use the supplied SAS intermediate."),
+    ] = False,
+    project_root: Annotated[Path, typer.Option(help="Repository root.")] = Path("."),
+    repair_attempts: Annotated[int, typer.Option(min=0, max=2)] = 2,
+) -> None:
+    """Translate Program 1 with bounded Luna attempts and fixed host SAS verification."""
+    if (upstream_program0 is None) == (not reference_inputs):
+        typer.echo("Select exactly one of --upstream-program0 or --reference-inputs.", err=True)
+        raise typer.Exit(code=2)
+    try:
+        result, path = run_program1_model(
+            project_root,
+            upstream_program0=upstream_program0,
+            image=image,
+            settings=ModelSettings(
+                max_output_tokens=16384, repair_attempts=repair_attempts, api_timeout_seconds=300
+            ),
+        )
+    except (OSError, ValueError) as error:
+        typer.echo(f"Program 1 could not start: {error}", err=True)
+        raise typer.Exit(code=2) from error
+    typer.echo(f"Program 1 model workflow: {result.status}. Evidence: {path}")
+    for attempt in result.attempts:
+        typer.echo(
+            f"Attempt {attempt.index}: generation {attempt.generation_status}, "
+            f"execution {attempt.execution_status}, SAS comparison {attempt.validation_status}."
+        )
+    typer.echo(
+        f"Scope: July 2025 Program 1. Program 0 origin: {result.program0_code_origin}. "
+        "Program 2 and the full pipeline are not verified."
+    )
+    if result.status != "passed":
         raise typer.Exit(code=1)
 
 
